@@ -19,6 +19,12 @@ impl InputState {
         &self.value
     }
 
+    pub fn set_value(&mut self, value: String) {
+        self.cursor = value.chars().count();
+        self.value = value;
+        self.cursor_pos = None;
+    }
+
     fn line_count(&self, width: u16) -> usize {
         let width = usize::from(width.max(1));
         let char_count = self.value.chars().count();
@@ -92,6 +98,7 @@ pub struct Input<'a> {
     placeholder: &'a str,
     bg_color: Option<Color>,
     focused: bool,
+    masked: bool,
 }
 
 impl<'a> Input<'a> {
@@ -100,9 +107,9 @@ impl<'a> Input<'a> {
             placeholder,
             bg_color: None,
             focused: false,
+            masked: false,
         }
     }
-
 
     pub fn bg(mut self, color: Color) -> Self {
         self.bg_color = Some(color);
@@ -111,6 +118,11 @@ impl<'a> Input<'a> {
 
     pub fn focused(mut self, focused: bool) -> Self {
         self.focused = focused;
+        self
+    }
+
+    pub fn masked(mut self, masked: bool) -> Self {
+        self.masked = masked;
         self
     }
 
@@ -151,16 +163,21 @@ impl StatefulWidget for Input<'_> {
                     .add_modifier(Modifier::ITALIC),
             )]))
         } else {
+            let lines = if self.masked {
+                let masked_value = "*".repeat(state.value.chars().count());
+                InputState {
+                    value: masked_value,
+                    cursor: state.cursor,
+                    cursor_pos: None,
+                }
+                .wrapped_lines(inner.width)
+            } else {
+                state.wrapped_lines(inner.width)
+            };
             Text::from(
-                state
-                    .wrapped_lines(inner.width)
+                lines
                     .into_iter()
-                    .map(|line| {
-                        Line::from(vec![Span::styled(
-                            line,
-                            Style::new().fg(Color::White),
-                        )])
-                    })
+                    .map(|line| Line::from(vec![Span::styled(line, Style::new().fg(Color::White))]))
                     .collect::<Vec<_>>(),
             )
         };

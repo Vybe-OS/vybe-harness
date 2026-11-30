@@ -1,7 +1,8 @@
 mod app;
-mod core;
-mod screens;
 mod components;
+mod core;
+mod helpers;
+mod screens;
 
 use anyhow::{Result};
 use ratatui::{
@@ -26,7 +27,7 @@ fn run(terminal: &mut DefaultTerminal) -> Result<()> {
         if event::poll(std::time::Duration::from_millis(10))? {
             if let Event::Key(key) = event::read()? {
                 if key.kind == KeyEventKind::Press {
-                    let action = app.screen.handle_key(key);
+                    let action = app.handle_key(key);
                     if app.apply(action) {
                         return Ok(());
                     }
@@ -34,7 +35,7 @@ fn run(terminal: &mut DefaultTerminal) -> Result<()> {
             }
         }
 
-        let action = app.screen.tick();
+        let action = app.tick();
         if app.apply(action) {
             return Ok(());
         }
