@@ -5,7 +5,7 @@ pkgdesc="VybeOS AI Harness"
 arch=('x86_64')
 url="https://github.com/Vybe-OS/vybe-harness"
 license=('MIT')
-depends=('gcc-libs' 'glibc')
+depends=('gcc-libs' 'glibc' 'gnome-keyring')
 makedepends=('cargo')
 
 prepare() {
