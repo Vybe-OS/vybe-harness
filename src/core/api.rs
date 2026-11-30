@@ -1,9 +1,7 @@
+use anyhow::{Context, Result, bail};
+use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::env;
-use futures_util::StreamExt;
-use std::io::Write;
-
-type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Clone, Copy)]
 enum Provider {
@@ -18,8 +16,13 @@ struct Config {
     endpoint: String,
 }
 
+pub struct ChatTurn {
+    pub role: String,
+    pub content: String,
+}
+
 impl Config {
-    fn from_env() -> Res<Self> {
+    fn from_env() -> Result<Self> {
         let provider = match env::var("PROVIDER").as_deref() {
             Ok("openai") => Provider::OpenAi,
             _ => Provider::Anthropic,
@@ -30,20 +33,28 @@ impl Config {
         };
         Ok(Self {
             provider,
-            api_key: env::var("API_KEY")?,
-            model: env::var("MODEL")?,
+            api_key: env::var("API_KEY").context("API_KEY is not set")?,
+            model: env::var("MODEL").context("MODEL is not set")?,
             endpoint: env::var("ENDPOINT").unwrap_or_else(|_| default_endpoint.into()),
         })
     }
 }
 
-async fn ask_stream(
-    client: &reqwest::Client,
-    cfg: &Config,
-    prompt: &str,
+pub async fn ask_stream(
+    messages: &[ChatTurn],
     mut on_text: impl FnMut(&str),
-) -> Res<String> {
-    let messages = json!([{ "role": "user", "content": prompt }]);
+) -> Result<String> {
+    let cfg = Config::from_env()?;
+    let client = reqwest::Client::new();
+    let messages: Vec<Value> = messages
+        .iter()
+        .map(|message| {
+            json!({
+                "role": &message.role,
+                "content": &message.content,
+            })
+        })
+        .collect();
 
     let req = match cfg.provider {
         Provider::Anthropic => client
@@ -69,7 +80,7 @@ async fn ask_stream(
     let res = req.send().await?;
     let status = res.status();
     if !status.is_success() {
-        return Err(format!("{status}: {}", res.text().await?).into());
+        bail!("{status}: {}", res.text().await?);
     }
 
     let mut stream = res.bytes_stream();
@@ -99,7 +110,7 @@ async fn ask_stream(
                     Some("content_block_delta") if v["delta"]["type"] == "text_delta" => {
                         v["delta"]["text"].as_str()
                     }
-                    Some("error") => return Err(format!("stream error: {v}").into()),
+                    Some("error") => bail!("stream error: {v}"),
                     _ => None,
                 },
                 Provider::OpenAi => v["choices"][0]["delta"]["content"].as_str(),
@@ -112,18 +123,4 @@ async fn ask_stream(
         }
     }
     Ok(full)
-}
-
-#[tokio::main]
-async fn main() -> Res<()> {
-    let cfg = Config::from_env()?;
-    let client = reqwest::Client::new();
-
-    ask_stream(&client, &cfg, "Jelasin Rust ownership singkat", |t| {
-        print!("{t}");
-        std::io::stdout().flush().ok();
-    })
-    .await?;
-    println!();
-    Ok(())
 }

@@ -1,5 +1,10 @@
 use ratatui::{
-    buffer::Buffer, crossterm::event::{KeyCode, KeyEvent, KeyModifiers}, layout::{Position, Rect}, style::{Color, Modifier, Style}, text::Span, widgets::{Block, BorderType, Borders, Padding, Paragraph, StatefulWidget, Widget},
+    buffer::Buffer,
+    crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
+    layout::{Position, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span, Text},
+    widgets::{Block, BorderType, Borders, Padding, Paragraph, StatefulWidget, Widget},
 };
 
 #[derive(Default)]
@@ -12,6 +17,36 @@ pub struct InputState {
 impl InputState {
     pub fn value(&self) -> &str {
         &self.value
+    }
+
+    fn line_count(&self, width: u16) -> usize {
+        let width = usize::from(width.max(1));
+        let char_count = self.value.chars().count();
+        let content_lines = char_count.saturating_add(width - 1) / width;
+        content_lines.max(1).max(self.cursor / width + 1)
+    }
+
+    fn wrapped_lines(&self, width: u16) -> Vec<String> {
+        let width = usize::from(width.max(1));
+        let mut lines = vec![String::new()];
+
+        for (index, ch) in self.value.chars().enumerate() {
+            if index > 0 && index % width == 0 {
+                lines.push(String::new());
+            }
+            lines.last_mut().expect("input always has a line").push(ch);
+        }
+
+        lines.resize_with(self.line_count(width as u16), String::new);
+        lines
+    }
+
+    fn cursor_position(&self, width: u16) -> (u16, u16) {
+        let width = width.max(1);
+        (
+            (self.cursor % usize::from(width)) as u16,
+            (self.cursor / usize::from(width)) as u16,
+        )
     }
 
     fn byte_index(&self) -> usize {
@@ -78,43 +113,93 @@ impl<'a> Input<'a> {
         self.focused = focused;
         self
     }
+
+    pub fn height_for_width(&self, state: &InputState, width: u16, max_height: u16) -> u16 {
+        let inner = self.block().inner(Rect::new(0, 0, width, max_height));
+        state
+            .line_count(inner.width)
+            .saturating_add(2)
+            .min(usize::from(max_height)) as u16
+    }
+
+    fn block(&self) -> Block<'static> {
+        let mut block_style = Style::new();
+        if let Some(bg) = self.bg_color {
+            block_style = block_style.bg(bg);
+        }
+
+        Block::default()
+            .style(block_style)
+            .borders(Borders::LEFT)
+            .border_type(BorderType::Thick)
+            .padding(Padding::new(2, 2, 1, 1))
+    }
 }
 
 impl StatefulWidget for Input<'_> {
     type State = InputState;
 
     fn render(self, area: Rect, buf: &mut Buffer, state: &mut InputState) {
-        let mut block_style = Style::new();
-        if let Some(bg) = self.bg_color {
-            block_style = block_style.bg(bg);
-        }
-
-        let block = Block::default()
-            .style(block_style)
-            .borders(Borders::LEFT)
-            .border_type(BorderType::Thick)
-            .padding(Padding::new(2, 2, 1, 1));
-
+        let block = self.block();
         let inner = block.inner(area);
 
         let content = if state.value.is_empty() {
-            Span::styled(
+            Text::from(Line::from(vec![Span::styled(
                 self.placeholder,
                 Style::new()
                     .fg(Color::DarkGray)
                     .add_modifier(Modifier::ITALIC),
-            )
+            )]))
         } else {
-            Span::styled(&state.value, Style::new().fg(Color::White))
+            Text::from(
+                state
+                    .wrapped_lines(inner.width)
+                    .into_iter()
+                    .map(|line| {
+                        Line::from(vec![Span::styled(
+                            line,
+                            Style::new().fg(Color::White),
+                        )])
+                    })
+                    .collect::<Vec<_>>(),
+            )
         };
 
-        Paragraph::new(content).block(block).render(area, buf);
+        let (_, cursor_y) = state.cursor_position(inner.width);
+        let visible_height = inner.height.max(1);
+        let scroll_y = cursor_y.saturating_sub(visible_height - 1);
+        Paragraph::new(content)
+            .block(block)
+            .scroll((scroll_y, 0))
+            .render(area, buf);
 
         state.cursor_pos = self.focused.then(|| {
-            // Clamp agar kursor tidak keluar batas kanan kotak saat teks kepanjangan
+            let (cursor_x, _) = state.cursor_position(inner.width);
             let max_offset = inner.width.saturating_sub(1);
-            let offset = (state.cursor as u16).min(max_offset);
-            Position::new(inner.x + offset, inner.y)
+            Position::new(
+                inner.x + cursor_x.min(max_offset),
+                inner.y + cursor_y.saturating_sub(scroll_y),
+            )
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::InputState;
+
+    #[test]
+    fn wraps_input_and_keeps_cursor_on_a_full_width_boundary() {
+        let state = InputState {
+            value: "abcdef".into(),
+            cursor: 6,
+            cursor_pos: None,
+        };
+
+        assert_eq!(
+            state.wrapped_lines(3),
+            vec!["abc".to_string(), "def".to_string(), String::new()]
+        );
+        assert_eq!(state.cursor_position(3), (0, 2));
     }
 }
