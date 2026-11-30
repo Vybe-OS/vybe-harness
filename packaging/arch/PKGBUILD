@@ -7,6 +7,7 @@ url="https://github.com/Vybe-OS/vybe-harness"
 license=('MIT')
 depends=('gcc-libs' 'glibc' 'gnome-keyring')
 makedepends=('cargo')
+options=('!lto')
 
 prepare() {
     cd "$startdir/../.."
