@@ -1,0 +1,27 @@
+pkgname=vybe-harness
+pkgver=1.1.0
+pkgrel=1
+pkgdesc="VybeOS AI Harness"
+arch=('x86_64')
+url="https://github.com/Vybe-OS/vybe-harness"
+license=('MIT')
+depends=('gcc-libs' 'glibc')
+makedepends=('cargo')
+
+prepare() {
+    cd "$startdir/../.."
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$startdir/../.."
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release --all-features
+}
+
+package() {
+    cd "$startdir/../.."
+    install -Dm0755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+}
